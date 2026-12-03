@@ -1,0 +1,138 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h3 class="mb-0">Dashboard Perawatan Kendaraan</h3>
+        <small class="text-muted">Monitoring ganti oli, servis rutin, & masa berlaku STNK/pajak</small>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'add_vehicle' %}" class="btn btn-primary">+ Tambah Kendaraan</a>
+        <a href="{% url 'add_schedule' %}" class="btn btn-outline-primary">+ Tambah Jadwal</a>
+        <form method="post" action="{% url 'trigger_celery_now' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-warning fw-semibold">Jalankan Cek Pengingat (Celery)</button>
+        </form>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Total Kendaraan</div>
+                <h2 class="mb-0">{{ vehicles|length }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Jadwal Mendekati Jatuh Tempo</div>
+                <h2 class="mb-0 text-danger">{{ due_count }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Total Log Celery Worker</div>
+                <h2 class="mb-0 text-success">{{ logs|length }}</h2>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white fw-bold">Daftar Kendaraan & Jadwal Servis</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Kendaraan</th>
+                    <th>Odometer (KM)</th>
+                    <th>Jatuh Tempo STNK</th>
+                    <th>Jadwal Perawatan</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for v in vehicles %}
+                <tr>
+                    <td>
+                        <strong>{{ v.name }}</strong><br>
+                        <span class="badge bg-secondary">{{ v.plate_number }}</span>
+                        <small class="text-muted">{{ v.brand_model }}</small>
+                    </td>
+                    <td>
+                        <form method="post" action="{% url 'update_km' v.pk %}" class="d-flex gap-1" style="max-width: 190px;">
+                            {% csrf_token %}
+                            <input type="number" name="current_km" value="{{ v.current_km }}" class="form-control form-control-sm">
+                            <button class="btn btn-sm btn-outline-dark" type="submit">Update</button>
+                        </form>
+                    </td>
+                    <td>
+                        {{ v.stnk_due_date }}<br>
+                        {% if v.stnk_days_left < 0 %}
+                            <span class="badge bg-danger">Terlambat</span>
+                        {% elif v.stnk_days_left <= 14 %}
+                            <span class="badge bg-warning text-dark">H-{{ v.stnk_days_left }}</span>
+                        {% else %}
+                            <span class="badge bg-success">Aman ({{ v.stnk_days_left }} hari)</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% for s in v.schedules.all %}
+                            <div class="small mb-1">
+                                <strong>{{ s.get_service_type_display }}</strong>:
+                                Target {{ s.next_due_date }} / {{ s.next_due_km }} KM
+                                {% if s.is_due %}
+                                    <span class="badge bg-danger">Perlu Servis</span>
+                                {% else %}
+                                    <span class="badge bg-info text-dark">Terjadwal</span>
+                                {% endif %}
+                            </div>
+                        {% empty %}
+                            <span class="text-muted small">Belum ada jadwal</span>
+                        {% endfor %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="text-center py-4 text-muted">Belum ada data kendaraan. Klik "+ Tambah Kendaraan".</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white fw-bold d-flex justify-content-between">
+        <span>Log Eksekusi Asinkron Celery Worker & Beat (via Redis)</span>
+        <a href="{% url 'dashboard' %}" class="btn btn-sm btn-outline-secondary">Refresh Log</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+            <thead>
+                <tr>
+                    <th>Waktu</th>
+                    <th>Sumber</th>
+                    <th>Judul Pengingat</th>
+                    <th>Detail</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr>
+                    <td class="small">{{ log.created_at|date:"d M Y H:i:s" }}</td>
+                    <td><span class="badge bg-dark">{{ log.triggered_by }}</span></td>
+                    <td class="fw-semibold">{{ log.title }}</td>
+                    <td class="small">{{ log.message }}</td>
+                    <td><span class="badge bg-success">{{ log.status }}</span></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center py-3 text-muted">Belum ada log Celery. Klik tombol kuning "Jalankan Cek Pengingat (Celery)" di atas untuk menguji worker!</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
